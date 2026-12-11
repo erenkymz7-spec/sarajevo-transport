@@ -51,6 +51,26 @@ EXPO_PUBLIC_API_URL=https://sunucu-adresin.com npx expo start
 | `GTFS_URL` | GitLab'daki `sarajevo_gtfs.zip` | Tarife dosyası adresi |
 | `GTFS_PATH` | yok | Tarifeyi yerel bir zip ya da klasörden oku |
 | `ESTIMATE_INTERVAL_MS` | `5000` | Araç konumlarının kaç ms'de bir yeniden hesaplanacağı |
+| `VOUCHERS_PATH` | `server/data/demo-vouchers.json` | Demo bakiye kodlarının saklandığı dosya |
+
+## Bilet ve kart (DEMO)
+
+Haritadaki **🎫 Biletlerim** düğmesi bir demo cüzdan açar. Hiçbiri KJKP GRAS'a bağlı değildir: biletler ve kartlar yolculukta geçerli değildir, gerçek ödeme alınmaz. Ekranlarda ve biletlerin üzerinde "DEMO" yazar.
+
+- **Bakiye yükleme:** Marketten alınmış gibi bir kodla (`KS-XXXX-XXXX`, her kod bir kez kullanılır) ya da banka kartıyla (sahte ödeme; kart numarası kaydedilmez, deneme için `4242 4242 4242 4242`).
+- **Bilet:** Tek yolculuk 2,20 KM. Aracın içinde yazan araç numarası girilir; araç panelindeki "🎫 Bilet" düğmesi hattı kendisi doldurur. Bilet 60 dakika gösterilir.
+- **Öğrenci / 65+ kartı:** Vesikalık fotoğraf ve belge (öğrenci belgesi ya da kimlik) yüklenir, demo otomatik onaylar, kart 1 yıl geçerlidir. Geçerli kartı olan bilet almaz.
+- **Kontrol ekranı:** Bilet ya da kart; canlı saat, kayan şerit ve QR kodla gösterilir.
+
+Bakiye, biletler, kartlar ve fotoğraflar yalnızca telefonda saklanır. Bakiye kodları sunucuda tutulur. Marketin yerine kodu komut satırından üretebilirsin (sunucu çalışırken):
+
+```bash
+cd server
+npm run kod -- 10      # 10 KM'lik bir kod
+npm run kod -- 20 3    # 20 KM'lik üç kod
+```
+
+Uygulamadaki "Demo market" kutusu da aynı işi yapar.
 
 ## Nasıl hesaplıyor?
 

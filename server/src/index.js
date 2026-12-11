@@ -3,6 +3,8 @@
 import { buildModel, readFeedFiles, unzipFeed } from './gtfs.js';
 import { ScheduleFeed } from './schedule.js';
 import { createApp } from './app.js';
+import { fileURLToPath } from 'node:url';
+import { createVoucherStore } from './vouchers.js';
 
 const env = process.env;
 const PORT = Number(env.PORT || 8080);
@@ -39,7 +41,12 @@ setInterval(async () => {
   }
 }, 24 * 3600_000).unref();
 
-createApp({ getModel: () => model, feed }).listen(PORT, () => {
+// DEMO top-up codes survive restarts in this file.
+const vouchers = createVoucherStore({
+  file: env.VOUCHERS_PATH || fileURLToPath(new URL('../data/demo-vouchers.json', import.meta.url)),
+});
+
+createApp({ getModel: () => model, feed, vouchers }).listen(PORT, () => {
   console.log(`API listening on http://localhost:${PORT}`);
   console.log('Vehicle positions: estimated from the timetable');
 });

@@ -30,6 +30,14 @@
         {
           "locationWhenInUsePermission": "Yakınındaki durakları göstermek için konumun kullanılır."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Öğrenci veya 65+ kartı için belge ve fotoğraf seçmek amacıyla galerine erişilir.",
+          "cameraPermission": "Öğrenci veya 65+ kartı için belge ve vesikalık fotoğraf çekmek amacıyla kamera kullanılır.",
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "saraybosnaulasim",

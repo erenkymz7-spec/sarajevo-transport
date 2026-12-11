@@ -1,14 +1,17 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type GestureResponderEvent, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import MapView, { Circle, Polyline, type Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { JourneyPanel } from '@/components/JourneyPanel';
 import { StopDot, TrackLine } from '@/components/MapLayers';
 import { ColorDot, ModeDot, StopLabel, VehicleMarker, shownPositions } from '@/components/MapMarkers';
+import { type Endpoint, PlannerBox, endpointName } from '@/components/PlannerBox';
 import { StopPanel } from '@/components/StopPanel';
 import { VehiclePanel } from '@/components/VehiclePanel';
-import { api, type FeedStatus, type Mode, type NetworkLine, type NetworkStop, type Pattern, type Vehicle } from '@/lib/api';
-import { DIRECTION_LABELS, LINE_COLORS, MODE_COLORS, TRAM_DIRECTION_COLORS } from '@/lib/format';
+import { api, type FeedStatus, type Journey, type Mode, type NetworkLine, type NetworkStop, type Pattern, type Vehicle } from '@/lib/api';
+import { DIRECTION_LABELS, LINE_COLORS, MODE_COLORS, TRAM_DIRECTION_COLORS, vehicleColor } from '@/lib/format';
 import { TRACK_SIDE_M, offsetLine } from '@/lib/geometry';
 import { theme } from '@/lib/theme';
 
@@ -62,6 +65,16 @@ type LatLng = { latitude: number; longitude: number };
 const toLatLng = (c: [number, number][]): LatLng[] => c.map(([latitude, longitude]) => ({ latitude, longitude }));
 
 type Filter = 'all' | Mode;
+type Planner = { from: Endpoint | null; to: Endpoint | null; field: 'from' | 'to' | null };
+type Point = { lat: number; lon: number };
+
+/** A journey end from a link: "me", or "lat,lon" with a name. */
+function endpointFromLink(value: string | undefined, name: string | undefined): Endpoint | null {
+  if (value === 'me') return { kind: 'me' };
+  const [lat, lon] = (value ?? '').split(',').map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { kind: 'place', place: { id: `link:${value}`, name: name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, lines: [] } };
+}
 type Selection = { type: 'stop'; stop: NetworkStop } | { type: 'vehicle'; id: string } | null;
 
 const FILTERS: { key: Filter; label: string }[] = [
@@ -92,6 +105,24 @@ export default function MapScreen() {
   const [pattern, setPattern] = useState<Pattern | null>(null);
   const [query, setQuery] = useState('');
   const [userLocation, setUserLocation] = useState<{ lat: number; lon: number } | null>(null);
+  // Journey planner: the two ends, the answer for them, and which option is shown.
+  // A link like saraybosnaulasim://?from=me&to=43.8597,18.4313&toName=Baščaršija opens a journey.
+  const link = useLocalSearchParams<{ from?: string; to?: string; fromName?: string; toName?: string }>();
+  const plannerFromLink = (): Planner | null => {
+    const to = endpointFromLink(link.to, link.toName);
+    return to ? { from: endpointFromLink(link.from ?? 'me', link.fromName), to, field: null } : null;
+  };
+  const [planner, setPlanner] = useState<Planner | null>(plannerFromLink);
+  // A new link while the app is open replaces the journey.
+  const linkKey = `${link.from}|${link.to}|${link.fromName}|${link.toName}`;
+  const [seenLink, setSeenLink] = useState(linkKey);
+  if (linkKey !== seenLink) {
+    setSeenLink(linkKey);
+    const next = plannerFromLink();
+    if (next) setPlanner(next);
+  }
+  const [plan, setPlan] = useState<{ key: string; journeys: Journey[] | null; error: boolean } | null>(null);
+  const [planView, setPlanView] = useState({ key: '', chosen: 0, detail: false });
 
   // Your position, for "how many stops until the stop nearest me".
   useEffect(() => {
@@ -193,6 +224,84 @@ export default function MapScreen() {
     return shownPattern.direction ? offsetLine(c, sideM) : c;
   }, [shownPattern, sideM]);
 
+  // ---- Journey planner ----
+  const pointOf = (e: Endpoint | null): Point | null =>
+    !e ? null : e.kind === 'me' ? userLocation : { lat: e.place.lat, lon: e.place.lon };
+  const fromPt = pointOf(planner?.from ?? null);
+  const toPt = pointOf(planner?.to ?? null);
+  const needsLocation = !!planner && (planner.from?.kind === 'me' || planner.to?.kind === 'me') && !userLocation;
+  // Your position is rounded to ~100 m (so walking doesn't ask again every
+  // few steps); places are exact. The key carries the points to ask for.
+  const planKey = fromPt && toPt
+    ? [fromPt, toPt]
+        .map((p, i) => {
+          const me = (i === 0 ? planner?.from : planner?.to)?.kind === 'me';
+          return `${p.lat.toFixed(me ? 3 : 5)},${p.lon.toFixed(me ? 3 : 5)}`;
+        })
+        .join('|')
+    : null;
+
+  useEffect(() => {
+    if (!planKey) return;
+    const [from, to] = planKey.split('|').map((x) => {
+      const [lat, lon] = x.split(',').map(Number);
+      return { lat, lon };
+    });
+    let alive = true;
+    api
+      .journeys(from, to)
+      .then((r) => alive && setPlan({ key: planKey, journeys: r.journeys, error: false }))
+      .catch(() => alive && setPlan({ key: planKey, journeys: null, error: true }));
+    return () => {
+      alive = false;
+    };
+  }, [planKey]);
+
+  const planLoading = !!planKey && plan?.key !== planKey;
+  const journeys = planKey && plan?.key === planKey ? plan.journeys : null;
+  const view = planView.key === planKey ? planView : { key: planKey ?? '', chosen: 0, detail: false };
+  const shownJourney = planner && journeys && journeys.length ? journeys[Math.min(view.chosen, journeys.length - 1)] : null;
+
+  const journeyShapes = useMemo(
+    () =>
+      shownJourney?.legs.map((l) => ({
+        walk: l.type === 'walk',
+        color: l.type === 'ride' ? vehicleColor(l.mode, l.direction) : 'white',
+        coords: toLatLng(l.coordinates),
+      })) ?? [],
+    [shownJourney],
+  );
+  const journeyStops = useMemo(
+    () =>
+      shownJourney?.legs.flatMap((l) =>
+        l.type === 'ride'
+          ? [{ latitude: l.from.lat, longitude: l.from.lon }, { latitude: l.to.lat, longitude: l.to.lon }]
+          : [],
+      ) ?? [],
+    [shownJourney],
+  );
+  const journeyPatterns = useMemo(
+    () => new Set(shownJourney?.legs.flatMap((l) => (l.type === 'ride' ? [l.patternId] : [])) ?? []),
+    [shownJourney],
+  );
+
+  // Show the whole journey, between the planner box and the panel.
+  const topInset = insets.top;
+  useEffect(() => {
+    if (!shownJourney) return;
+    const coords = shownJourney.legs.flatMap((l) => toLatLng(l.coordinates));
+    map.current?.fitToCoordinates(coords, {
+      edgePadding: { top: topInset + 140, bottom: 470, left: 50, right: 50 },
+      animated: true,
+    });
+  }, [shownJourney, topInset]);
+
+  const openPlanner = () => {
+    setSelection(null);
+    setQuery('');
+    setPlanner({ from: userLocation ? { kind: 'me' } : null, to: null, field: userLocation ? 'to' : 'from' });
+  };
+
   // Draw the route of the selected vehicle.
   useEffect(() => {
     if (!selectedPatternId) return;
@@ -208,13 +317,16 @@ export default function MapScreen() {
   const shownVehicles = useMemo(() => {
     const { latitude, longitude, latitudeDelta, longitudeDelta } = region;
     const busesToo = filter === 'bus' || latitudeDelta <= BUSES_MAX_DELTA;
+    const onJourney = journeyPatterns.size > 0;
     return vehicles.filter(
       (v) =>
-        (filter === 'all' ? v.mode !== 'bus' || busesToo : v.mode === filter) &&
+        (onJourney
+          ? v.patternId != null && journeyPatterns.has(v.patternId)
+          : filter === 'all' ? v.mode !== 'bus' || busesToo : v.mode === filter) &&
         Math.abs(v.lat - latitude) < latitudeDelta * 0.75 &&
         Math.abs(v.lon - longitude) < longitudeDelta * 0.75,
     );
-  }, [vehicles, filter, region]);
+  }, [vehicles, filter, region, journeyPatterns]);
   const shownLines = useMemo(
     () => (filter === 'all' ? lineShapes : lineShapes.filter((l) => l.mode === filter)),
     [lineShapes, filter],
@@ -270,7 +382,7 @@ export default function MapScreen() {
 
   // The tapped vehicle or stop (nearest within a finger's width), or nothing.
   const handleMapTap = ({ latitude, longitude }: LatLng) => {
-    if (markerPressed.current) return;
+    if (markerPressed.current || planner) return;
     let bestVehicle: Vehicle | null = null;
     let best = VEHICLE_TAP_PT * mpp;
     for (const v of shownVehicles) {
@@ -366,13 +478,33 @@ export default function MapScreen() {
           <TrackLine key={`c-${l.id}`} coords={l.coords} color={CASING} width={6.5} zIndex={1} />
         ))}
         {shownLines.map((l) => (
-          <TrackLine key={l.id} coords={l.coords} color={l.color} width={shownPattern ? 2.5 : 3.2} zIndex={2} />
+          <TrackLine key={l.id} coords={l.coords} color={l.color} width={shownPattern || shownJourney ? 2.5 : 3.2} zIndex={2} />
         ))}
         {patternCoords && (
           <>
             <Polyline coordinates={patternCoords} strokeColor={CASING} strokeWidth={9} zIndex={4} />
             <Polyline coordinates={patternCoords} strokeColor={theme.accent} strokeWidth={5} zIndex={5} />
           </>
+        )}
+        {/* The chosen journey: rides in their line colour, walks dotted. */}
+        {journeyShapes.map((l, i) =>
+          l.walk ? (
+            <Polyline key={`j${i}`} coordinates={l.coords} strokeColor="white" strokeWidth={3} lineDashPattern={[2, 6]} zIndex={8} />
+          ) : (
+            <Polyline key={`j${i}`} coordinates={l.coords} strokeColor={CASING} strokeWidth={10} zIndex={8} />
+          ),
+        )}
+        {journeyShapes.map((l, i) =>
+          l.walk ? null : <Polyline key={`jc${i}`} coordinates={l.coords} strokeColor={l.color} strokeWidth={6} zIndex={9} />,
+        )}
+        {journeyStops.map((c, i) => (
+          <Circle key={`js${i}`} center={c} radius={stopRadius * 1.3} fillColor={CASING} strokeColor="white" strokeWidth={3} zIndex={10} />
+        ))}
+        {shownJourney && fromPt && (
+          <Circle center={{ latitude: fromPt.lat, longitude: fromPt.lon }} radius={stopRadius * 1.6} fillColor="white" strokeColor={CASING} strokeWidth={3} zIndex={11} />
+        )}
+        {shownJourney && toPt && (
+          <Circle center={{ latitude: toPt.lat, longitude: toPt.lon }} radius={stopRadius * 1.6} fillColor={theme.accent} strokeColor={CASING} strokeWidth={3} zIndex={11} />
         )}
         {/* Stops: a coloured dot with a white ring. */}
         {shownStops.map((s) => (
@@ -397,8 +529,17 @@ export default function MapScreen() {
       </MapView>
       </View>
 
-      {/* Search */}
+      {/* Search, or the journey planner */}
       <View style={[styles.top, { top: insets.top + 8 }]}>
+        {planner ? (
+          <PlannerBox
+            from={planner.from}
+            to={planner.to}
+            initialField={planner.field}
+            onChange={(from, to) => setPlanner({ from, to, field: null })}
+            onClose={() => setPlanner(null)}
+          />
+        ) : (
         <View style={styles.search}>
           <Text style={styles.searchIcon}>⌕</Text>
           <TextInput
@@ -411,7 +552,8 @@ export default function MapScreen() {
             clearButtonMode="while-editing"
           />
         </View>
-        {results.length > 0 && (
+        )}
+        {!planner && results.length > 0 && (
           <View style={styles.results}>
             {results.map((s) => (
               <Pressable key={s.id} style={styles.result} onPress={() => goToStop(s)}>
@@ -424,9 +566,19 @@ export default function MapScreen() {
         {banner && <Text style={styles.banner}>{banner}</Text>}
       </View>
 
+      {/* Tickets and cards (demo) */}
+      {!planner && (
+      <Pressable
+        style={[styles.walletBtn, { bottom: insets.bottom + (planner ? 420 : selectedVehicle ? 470 : selection ? 330 : 190) }]}
+        onPress={() => router.push('/wallet')}
+      >
+        <Text style={styles.walletText}>🎫 Biletlerim</Text>
+      </Pressable>
+      )}
+
       {/* Locate me */}
       <Pressable
-        style={[styles.fab, { bottom: insets.bottom + (selectedVehicle ? 470 : selection ? 330 : 150) }]}
+        style={[styles.fab, { bottom: insets.bottom + (planner ? 420 : selectedVehicle ? 470 : selection ? 330 : 190) }]}
         onPress={locateMe}
       >
         <Text style={styles.fabText}>➤</Text>
@@ -435,10 +587,28 @@ export default function MapScreen() {
       {/* Bottom panel */}
       <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.handle} />
-        {selection?.type === 'stop' && <StopPanel key={selection.stop.id} stop={selection.stop} />}
-        {selectedVehicle && <VehiclePanel key={selectedVehicle.id} vehicle={selectedVehicle} userLocation={userLocation} />}
-        {(selection === null || (selection.type === 'vehicle' && !selectedVehicle)) && (
+        {planner && needsLocation && <Text style={styles.planMsg}>Konumun bekleniyor… Konum izni kapalıysa bir durak seç.</Text>}
+        {planner && !needsLocation && (
+          <JourneyPanel
+            journeys={journeys}
+            loading={planLoading}
+            error={!!plan && plan.key === planKey && plan.error}
+            chosen={view.chosen}
+            detail={view.detail}
+            onChoose={(i) => setPlanView({ key: planKey ?? '', chosen: i, detail: true })}
+            onBack={() => setPlanView({ ...view, key: planKey ?? '', detail: false })}
+            fromName={endpointName(planner.from)}
+            toName={endpointName(planner.to)}
+          />
+        )}
+        {!planner && selection?.type === 'stop' && <StopPanel key={selection.stop.id} stop={selection.stop} />}
+        {!planner && selectedVehicle && <VehiclePanel key={selectedVehicle.id} vehicle={selectedVehicle} userLocation={userLocation} />}
+        {!planner && (selection === null || (selection.type === 'vehicle' && !selectedVehicle)) && (
           <>
+            <Pressable style={styles.whereTo} onPress={openPlanner}>
+              <Text style={styles.whereToIcon}>🧭</Text>
+              <Text style={styles.whereToText}>Nereye gitmek istiyorsun?</Text>
+            </Pressable>
             <View style={styles.legend}>
               <ColorDot color={TRAM_DIRECTION_COLORS.inbound} />
               <Text style={styles.legendText}>Tramvay · {DIRECTION_LABELS.inbound}</Text>
@@ -447,6 +617,7 @@ export default function MapScreen() {
             </View>
           </>
         )}
+        {!planner && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {FILTERS.map((f) => (
             <Pressable
@@ -461,6 +632,7 @@ export default function MapScreen() {
             </Pressable>
           ))}
         </ScrollView>
+        )}
       </View>
     </View>
   );
@@ -469,6 +641,21 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.bg },
   top: { position: 'absolute', left: 12, right: 12 },
+  walletBtn: {
+    position: 'absolute',
+    left: 16,
+    height: 48,
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    backgroundColor: theme.panel,
+    borderWidth: 1,
+    borderColor: theme.border,
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+  },
+  walletText: { color: theme.text, fontSize: 16, fontWeight: '800' },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -517,6 +704,21 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: theme.border, marginBottom: 10 },
+  whereTo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: theme.chip,
+    borderRadius: 14,
+    height: 50,
+    paddingHorizontal: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  whereToIcon: { fontSize: 20 },
+  whereToText: { color: theme.text, fontSize: 16, fontWeight: '700' },
+  planMsg: { color: theme.muted, fontSize: 14, marginVertical: 18, textAlign: 'center' },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   legendText: { color: theme.muted, fontSize: 12, marginRight: 8 },
   chips: { gap: 8, paddingTop: 12 },

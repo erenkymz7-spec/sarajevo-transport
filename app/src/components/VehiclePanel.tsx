@@ -1,5 +1,6 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, type UpcomingStop, type Vehicle, type VehicleDetail } from '@/lib/api';
 import { DIRECTION_LABELS, MODE_LABELS, formatEta, formatStopsShort, vehicleColor } from '@/lib/format';
 import { theme } from '@/lib/theme';
@@ -71,6 +72,13 @@ export function VehiclePanel({ vehicle, userLocation }: { vehicle: Vehicle; user
             {vehicle.direction ? <Text style={{ color }}> · {DIRECTION_LABELS[vehicle.direction]}</Text> : null}
           </Text>
         </View>
+        <Pressable
+          style={styles.ticket}
+          hitSlop={6}
+          onPress={() => router.push({ pathname: '/buy', params: { line: vehicle.line ?? '', mode: vehicle.mode } })}
+        >
+          <Text style={styles.ticketText}>🎫 Bilet</Text>
+        </Pressable>
       </View>
 
       {!detail && !error && <ActivityIndicator color="white" style={{ marginVertical: 16 }} />}
@@ -143,6 +151,8 @@ function StopRow({ stop, color, first, last, highlight }: {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 },
   title: { color: theme.text, fontSize: 18, fontWeight: '800' },
+  ticket: { backgroundColor: theme.accent, borderRadius: 12, paddingHorizontal: 12, height: 38, justifyContent: 'center' },
+  ticketText: { color: theme.bg, fontSize: 14, fontWeight: '800' },
   sub: { color: theme.muted, fontSize: 13, marginTop: 2 },
   card: { borderWidth: 1.5, borderRadius: 14, padding: 12, backgroundColor: theme.chip, marginBottom: 8 },
   cardLabel: { color: theme.muted, fontSize: 12, fontWeight: '600' },

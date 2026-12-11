@@ -4,6 +4,9 @@ import { haversine } from './geo.js';
 import { estimatedArrivals, scheduledArrivals } from './arrivals.js';
 import { normalizeName } from './text.js';
 import { buildNetwork, clockIn, displayLine, patternDirection, upcomingStops } from './display.js';
+import { createVoucherStore } from './vouchers.js';
+import { planJourneys } from './planner.js';
+import { searchPlaces } from './places.js';
 
 // The network layer is the same for a whole GTFS model: build it once.
 const networkCache = new WeakMap();
@@ -12,8 +15,9 @@ const networkCache = new WeakMap();
  * @param {object} opts
  * @param {() => object} opts.getModel  current GTFS model
  * @param {{ vehicles: object[], status: () => object }} opts.feed  estimated vehicle positions
+ * @param {ReturnType<typeof createVoucherStore>} [opts.vouchers]  DEMO top-up codes
  */
-export function createApp({ getModel, feed }) {
+export function createApp({ getModel, feed, vouchers = createVoucherStore() }) {
   const json = (res, status, body) => {
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -22,6 +26,24 @@ export function createApp({ getModel, feed }) {
     });
     res.end(JSON.stringify(body));
   };
+
+  // Small JSON bodies only (top-up codes).
+  const readJson = (req) =>
+    new Promise((resolve) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+        if (body.length > 10_000) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          resolve(JSON.parse(body || '{}'));
+        } catch {
+          resolve(null);
+        }
+      });
+      req.on('error', () => resolve(null));
+    });
 
   const stopInfo = (model, stop) => {
     const lines = new Map();
@@ -43,6 +65,20 @@ export function createApp({ getModel, feed }) {
 
   const routes = {
     'GET /health': (req, res) => json(res, 200, { ok: true, status: feed.status() }),
+
+    // DEMO shop: sells a top-up code, as a kiosk would print on a receipt. No real money.
+    'POST /api/demo/vouchers': async (req, res) => {
+      const body = await readJson(req);
+      const result = vouchers.create(Number(body?.amount));
+      json(res, result.error ? 400 : 201, result);
+    },
+
+    // DEMO: the app redeems a code once and adds its amount to the balance.
+    'POST /api/demo/vouchers/redeem': async (req, res) => {
+      const body = await readJson(req);
+      const result = vouchers.redeem(body?.code);
+      json(res, result.error === 'not_found' ? 404 : result.error ? 409 : 200, result);
+    },
 
     // /api/stops?q=bascarsija  or  /api/stops?lat=43.85&lon=18.41
     'GET /api/stops': (req, res, url) => {
@@ -160,6 +196,26 @@ export function createApp({ getModel, feed }) {
       json(res, 200, { stops, lines });
     },
 
+    // Places for the journey planner: /api/places?q=ilica
+    'GET /api/places': (req, res, url) => {
+      json(res, 200, { places: searchPlaces(getModel(), url.searchParams.get('q') ?? '') });
+    },
+
+    // Journeys between two points: /api/journeys?from=43.82,18.31&to=43.86,18.43
+    // The points are used for this answer only; nothing is stored or logged.
+    'GET /api/journeys': (req, res, url) => {
+      const point = (v) => {
+        const [lat, lon] = (v ?? '').split(',').map(Number);
+        const ok = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat - 43.86) < 0.5 && Math.abs(lon - 18.4) < 0.7;
+        return ok ? { lat, lon } : null;
+      };
+      const from = point(url.searchParams.get('from'));
+      const to = point(url.searchParams.get('to'));
+      if (!from || !to) return json(res, 400, { error: 'from and to must be lat,lon in the Sarajevo area' });
+      const at = Number(url.searchParams.get('at'));
+      json(res, 200, planJourneys(getModel(), from, to, Number.isFinite(at) && at > 0 ? { now: at } : {}));
+    },
+
     // Line geometry and stops of one pattern (the route a vehicle is on).
     'GET /api/patterns/:id': (req, res, url, { id }) => {
       const model = getModel();
@@ -187,7 +243,11 @@ export function createApp({ getModel, feed }) {
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET' });
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
       return res.end();
     }
     for (const r of compiled) {
@@ -195,8 +255,15 @@ export function createApp({ getModel, feed }) {
       if (!m) continue;
       const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
       try {
-        if (!getModel() && url.pathname !== '/health') return json(res, 503, { error: 'Timetable data is still loading' });
-        return r.handler(req, res, url, params);
+        if (!getModel() && url.pathname !== '/health' && !url.pathname.startsWith('/api/demo/')) {
+          return json(res, 503, { error: 'Timetable data is still loading' });
+        }
+        const done = r.handler(req, res, url, params);
+        done?.catch?.((e) => {
+          console.error(e);
+          if (!res.headersSent) json(res, 500, { error: 'Internal error' });
+        });
+        return done;
       } catch (e) {
         console.error(e);
         return json(res, 500, { error: 'Internal error' });
