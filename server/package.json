@@ -1,0 +1,15 @@
+{
+  "name": "saraybosna-ulasim-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Saraybosna tramvay/troleybüs/otobüs varış API'si (tarifeye göre tahmin)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Saraybosna Ulaşım",
+    "slug": "saraybosna-ulasim",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.saraybosna.ulasim"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.saraybosna.ulasim"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yakınındaki durakları göstermek için konumun kullanılır."
+        }
+      ]
+    ],
+    "scheme": "saraybosnaulasim",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

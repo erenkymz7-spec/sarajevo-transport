@@ -1,0 +1,5 @@
+stop_id,stop_name,stop_lat,stop_lon
+S1,Prva,43.8500,18.4000
+S2,Druga,43.8500,18.4050
+S3,Treća,43.8500,18.4100
+S4,Četvrta,43.8500,18.4150
