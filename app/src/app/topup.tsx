@@ -126,7 +126,6 @@ function CardForm() {
     <View>
       <DemoNote>
         Ödeme gerçek değildir, karttan para çekilmez. Kart bilgileri kaydedilmez; geçmişte yalnızca son 4 hane görünür.
-        Denemek için 4242 4242 4242 4242 kullanabilirsin.
       </DemoNote>
       <Chips values={TOPUP_AMOUNTS} value={amount} onChange={setAmount} format={(v) => `${v} KM`} />
       <Field

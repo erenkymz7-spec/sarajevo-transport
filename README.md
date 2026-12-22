@@ -1,21 +1,39 @@
-# Saraybosna Ulaşım
+# Sarajevo Transport
 
-Saraybosna'daki tramvay, troleybüs ve otobüslerin haritada **tarifeye göre nerede olması gerektiğini**, bir durağa **kaç dakikada geleceğini** ve **kaç durak kaldığını** gösteren mobil uygulama (prototip).
+A mobile app prototype for public transport in Sarajevo. It shows **where trams, trolleybuses and buses should be** on a map according to the timetable, **how many minutes** until they reach a stop, and **how many stops** are left.
 
-Gerçek zamanlı araç verisi kullanılmaz. Bütün konumlar ve saatler tarifeden (GTFS) hesaplanan tahminlerdir; gecikmeleri göstermez.
+The app does not use real-time vehicle data. All positions and times are estimates calculated from the timetable (GTFS), so they do not show delays.
 
-İki parçadan oluşur:
+The app's interface is in Turkish. [Türkçe README](README.tr.md)
 
-| Klasör | Ne yapar |
+The project has two parts:
+
+| Folder | What it does |
 | --- | --- |
-| `server/` | Küçük Node.js sunucusu. Tarifeyi (GTFS) okur, o an yolda olması gereken her seferin konumunu tahmin eder, kalan durak sayısını ve varış süresini hesaplar. |
-| `app/` | Expo (React Native) mobil uygulaması, öncelik iPhone. Tam ekran koyu harita: araçlar (tramvaylar merkeze doğru mavi, merkezden mor; turuncu troleybüs, yeşil otobüs), duraklar, durağa dokununca gelecek seferler, araca dokununca önündeki duraklar. |
+| `server/` | A small Node.js server. It reads the timetable (GTFS), estimates the position of every trip that should be running now, and calculates the remaining stops and arrival times. |
+| `app/` | An Expo (React Native) mobile app, designed for iPhone first. It has a full-screen dark map with vehicles (trams are blue towards the centre and purple away from it, trolleybuses are orange, buses are green) and stops. Tap a stop to see upcoming departures, or tap a vehicle to see the stops ahead of it. |
 
-## Bilgisayarında çalıştırma
+## Features
 
-Gerekenler: [Node.js](https://nodejs.org) 20 veya üstü, telefonunda **Expo Go** uygulaması (Play Store / App Store).
+- Map of estimated vehicle positions, updated every few seconds
+- Arrival times and remaining stops
+- Journey planner with transfers, based on the RAPTOR algorithm
+- Demo wallet with tickets, travel cards and top-up codes
 
-### 1. Sunucuyu başlat
+## Tech stack
+
+- **App:** TypeScript, React Native, Expo, Expo Router, react-native-maps
+- **Server:** JavaScript, Node.js (`node:http`), REST API
+- **Data:** GTFS timetable
+- **Tests:** Node.js built-in test runner
+
+Claude was used as an AI assistant during development.
+
+## Running it locally
+
+You need [Node.js](https://nodejs.org) 20 or later and the **Expo Go** app on your phone (Play Store / App Store).
+
+### 1. Start the server
 
 ```bash
 cd server
@@ -23,11 +41,11 @@ npm install
 npm start
 ```
 
-İlk açılışta tarife dosyası internetten indirilir (yaklaşık 9 MB). `API listening on http://localhost:8080` yazısını görünce hazırdır.
+The first start downloads the timetable file (about 9 MB). The server is ready when you see `API listening on http://localhost:8080`.
 
-### 2. Uygulamayı başlat
+### 2. Start the app
 
-Yeni bir terminalde:
+In a new terminal:
 
 ```bash
 cd app
@@ -35,58 +53,58 @@ npm install
 npx expo start
 ```
 
-Mac'te iPhone simülatöründe açmak için terminalde **i** harfine bas (Xcode gerekir). Gerçek iPhone için ekrana çıkan QR kodu Expo Go ile okut. Telefon ve bilgisayar **aynı Wi‑Fi ağında** olmalı. Uygulama sunucuyu otomatik olarak aynı bilgisayarın 8080 portunda arar.
+To open the app in the iPhone simulator on a Mac, press **i** in the terminal (requires Xcode). On a real iPhone, scan the QR code with Expo Go. The phone and the computer must be on the **same Wi-Fi network**. The app looks for the server on port 8080 of the same computer.
 
-Sunucu başka bir yerdeyse adresi şöyle verirsin:
+If the server runs somewhere else, set its address like this:
 
 ```bash
-EXPO_PUBLIC_API_URL=https://sunucu-adresin.com npx expo start
+EXPO_PUBLIC_API_URL=https://your-server.example.com npx expo start
 ```
 
-## Sunucu ayarları (ortam değişkenleri)
+## Server settings (environment variables)
 
-| Değişken | Varsayılan | Açıklama |
+| Variable | Default | Description |
 | --- | --- | --- |
-| `PORT` | `8080` | Sunucu portu |
-| `GTFS_URL` | GitLab'daki `sarajevo_gtfs.zip` | Tarife dosyası adresi |
-| `GTFS_PATH` | yok | Tarifeyi yerel bir zip ya da klasörden oku |
-| `ESTIMATE_INTERVAL_MS` | `5000` | Araç konumlarının kaç ms'de bir yeniden hesaplanacağı |
-| `VOUCHERS_PATH` | `server/data/demo-vouchers.json` | Demo bakiye kodlarının saklandığı dosya |
+| `PORT` | `8080` | Server port |
+| `GTFS_URL` | `sarajevo_gtfs.zip` on GitLab | Address of the timetable file |
+| `GTFS_PATH` | none | Read the timetable from a local zip file or folder |
+| `ESTIMATE_INTERVAL_MS` | `5000` | How often vehicle positions are recalculated, in ms |
+| `VOUCHERS_PATH` | `server/data/demo-vouchers.json` | File that stores the demo top-up codes |
 
-## Bilet ve kart (DEMO)
+## Tickets and cards (DEMO)
 
-Haritadaki **🎫 Biletlerim** düğmesi bir demo cüzdan açar. Hiçbiri KJKP GRAS'a bağlı değildir: biletler ve kartlar yolculukta geçerli değildir, gerçek ödeme alınmaz. Ekranlarda ve biletlerin üzerinde "DEMO" yazar.
+The **🎫 Biletlerim** (My tickets) button on the map opens a demo wallet. It is not connected to the operator, KJKP GRAS: tickets and cards are not valid for travel, and no real payment is taken. The screens and tickets are marked "DEMO".
 
-- **Bakiye yükleme:** Marketten alınmış gibi bir kodla (`KS-XXXX-XXXX`, her kod bir kez kullanılır) ya da banka kartıyla (sahte ödeme; kart numarası kaydedilmez, deneme için `4242 4242 4242 4242`).
-- **Bilet:** Tek yolculuk 2,20 KM. Aracın içinde yazan araç numarası girilir; araç panelindeki "🎫 Bilet" düğmesi hattı kendisi doldurur. Bilet 60 dakika gösterilir.
-- **Öğrenci / 65+ kartı:** Vesikalık fotoğraf ve belge (öğrenci belgesi ya da kimlik) yüklenir, demo otomatik onaylar, kart 1 yıl geçerlidir. Geçerli kartı olan bilet almaz.
-- **Kontrol ekranı:** Bilet ya da kart; canlı saat, kayan şerit ve QR kodla gösterilir.
+- **Top-up:** Use a code like the ones a shop would sell (`KS-XXXX-XXXX`, each code works once) or a bank card (fake payment; the card number is not stored).
+- **Ticket:** A single ride costs 2.20 KM. The user enters the vehicle number shown inside the vehicle. The "🎫 Bilet" (Ticket) button on the vehicle panel fills in the line automatically. The ticket is shown for 60 minutes.
+- **Student / 65+ card:** The user uploads a portrait photo and a document (student certificate or ID). The demo approves it automatically, and the card is valid for one year. Users with a valid card do not need a ticket.
+- **Inspection screen:** Shows the ticket or card with a live clock, a moving stripe and a QR code.
 
-Bakiye, biletler, kartlar ve fotoğraflar yalnızca telefonda saklanır. Bakiye kodları sunucuda tutulur. Marketin yerine kodu komut satırından üretebilirsin (sunucu çalışırken):
+The balance, tickets, cards and photos are stored only on the phone. Top-up codes are stored on the server. You can create codes from the command line while the server is running:
 
 ```bash
 cd server
-npm run kod -- 10      # 10 KM'lik bir kod
-npm run kod -- 20 3    # 20 KM'lik üç kod
+npm run kod -- 10      # one 10 KM code
+npm run kod -- 20 3    # three 20 KM codes
 ```
 
-Uygulamadaki "Demo market" kutusu da aynı işi yapar.
+The "Demo market" (Demo shop) box in the app does the same.
 
-## Nasıl hesaplıyor?
+## How it works
 
-1. **Tarife (GTFS):** Durakların yeri, her hattın durak sırası, güzergâh çizgisi ve her seferin durak saatleri. Kanton Saraybosna Ulaştırma Bakanlığı verisinden gönüllü bir proje tarafından her gün üretilir (`gitlab.com/vekejsn/gtfs-generators`). Sunucu tarifeyi günde bir kez yeniden yükler.
-2. **Yoldaki seferler:** Sunucu birkaç saniyede bir, takvime göre bugün çalışan ve şu an ilk durağından çıkmış ama son durağına varmamış her seferi bulur. Gece yarısından sonraki seferler bir önceki günün tarifesine sayılır.
-3. **Tahmini konum:** Sefer, tarifeye göre arasında olması gereken iki durağın arasına, geçen süreyle orantılı olarak hattın üzerine yerleştirilir. Uygulama aracı bir önceki tahminden bu yana hat boyunca kaydırır.
-4. **Kalan durak:** Aracın hat üzerindeki tahmini yeri ile durak arasındaki durakları sayar.
-5. **Varış süresi:** Tarifedeki saatlerden hesaplanır.
-6. **Sana en yakın durak:** Telefonda hesaplanır; konumun sunucuya gönderilmez.
+1. **Timetable (GTFS):** Contains stop locations, the stop order and route shape of each line, and the stop times of every trip. A volunteer project generates it daily from Sarajevo Canton Ministry of Transport data (`gitlab.com/vekejsn/gtfs-generators`). The server reloads it once a day.
+2. **Running trips:** Every few seconds, the server finds each trip that runs today, has left its first stop and has not reached its last one. Trips after midnight belong to the previous day's timetable.
+3. **Estimated position:** Each trip is placed on its route between the two stops where it should be, in proportion to the time elapsed. The app moves the vehicle along the route from its previous estimate.
+4. **Remaining stops:** Counts the stops between the vehicle's estimated position and the selected stop.
+5. **Arrival time:** Calculated from the timetable.
+6. **Nearest stop:** Calculated on the phone, without sending the user's location to the server. The journey planner is different: if the user picks their own location as the start or destination, its coordinates are sent to the server to calculate the route.
 
-## Bilinen sınırlamalar
+## Known limitations
 
-- Konumlar ve saatler tahmindir: araç geç kalmışsa, erken gelmişse ya da sefer iptal edildiyse uygulama bunu bilmez.
-- Otobüs hatlarının güzergâh çizgileri haritada çizilmez; otobüsler yalnızca araç olarak görünür.
+- Positions and times are estimates. The app does not know if a vehicle is late or early, or if a trip is cancelled.
+- Bus route lines are not drawn on the map. Buses appear only as vehicles.
 
-## Testler
+## Tests
 
 ```bash
 cd server
